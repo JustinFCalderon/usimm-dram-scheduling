@@ -1,0 +1,3 @@
+# USIMM v1.3 upstream artifact, recorded 2026-08-18T22:40:17Z
+# source: http://www.cs.utah.edu/~rajeev/usimm-v1.3.tar.gz
+f4e1399e9fc00d869e3b8dfa3c612b93ad1c538b13c6653c11d485bc09e230ef  usimm-v1.3.tar.gz

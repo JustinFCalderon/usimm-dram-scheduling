@@ -1,0 +1,51 @@
+# ---------------------------------------------------------------------------
+# Upstream USIMM v1.3 — fetched, never committed.
+# USIMM is distributed under the CRAPL v0 beta 1, which reserves all rights
+# and grants only a licence to USE the program to validate published claims.
+# No copy of it belongs in this repository. See third_party/README.md.
+# ---------------------------------------------------------------------------
+third_party/usimm-v1.3/
+third_party/*.tar
+third_party/*.tar.gz
+third_party/*.crdownload
+
+# ---------------------------------------------------------------------------
+# Traces (~815 MB) ship inside the upstream tarball. Identified by sha256 in
+# third_party/checksums.txt, never redistributed here.
+# ---------------------------------------------------------------------------
+input/
+*.trace
+
+# ---------------------------------------------------------------------------
+# Build products
+# ---------------------------------------------------------------------------
+bin/
+obj/
+*.o
+*.a
+*.so
+build/
+
+# ---------------------------------------------------------------------------
+# Working scratch. NOTE: runs/ is deliberately NOT ignored — raw USIMM output
+# files are ~9 KB each and are the primary evidence behind every reported
+# number. results/*.csv is derived from them and is also committed.
+# ---------------------------------------------------------------------------
+*.tmp
+*.log
+scratch/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ---------------------------------------------------------------------------
+# Editor / OS
+# ---------------------------------------------------------------------------
+*~
+*.bak
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
