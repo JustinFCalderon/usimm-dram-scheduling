@@ -54,7 +54,7 @@ META_BINSHA="$(awk -F= '$1=="binary_sha256"{print $2}' "$TREE/bin/$BIN.meta")"
 [ "$BINSHA" = "$META_BINSHA" ] || die "binary $BIN has changed since it was built -- rebuild it"
  
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo none)"
-if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then TREESTATE=clean; else TREESTATE=dirty; fi
+if [ -z "$(git -C "$ROOT" status --porcelain -- ':(exclude)runs' ':(exclude)results' 2>/dev/null)" ]; then TREESTATE=clean; else TREESTATE=dirty; fi
 [ "$TREESTATE" = clean ] || die "working tree is dirty -- commit before measuring, or the row is not a result"
  
 # --- run ------------------------------------------------------------------
