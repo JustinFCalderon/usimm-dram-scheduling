@@ -72,4 +72,4 @@ echo "    probe strings $NPROBE"
 echo "    source sha256 $SRCSHA"
 echo "    binary sha256 $BINSHA"
 echo "    meta          bin/$OUT.meta"
-echo "    log           $LOG
+echo "    log           $LOG"

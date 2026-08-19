@@ -1,75 +1,108 @@
 #!/usr/bin/env bash
-# build.sh -- build one named USIMM binary from one scheduler source.
+# measure.sh -- run one scheduler arm on one workload and record a stamped row.
 #
-#   tools/build.sh <scheduler-source> <policy> <output-name>
+#   tools/measure.sh <binary-name> <workload> [tag]
 #
-#   tools/build.sh scheduler/probe2.c 0 q-fcfs
-#   tools/build.sh scheduler/probe2.c 1 q-rowhit
+#   tools/measure.sh r-defer bl-fr-1
+#   tools/measure.sh r-defer c1-c2-1
 #
-# Every step is checked. The script exits non-zero and says why on any
-# failure, so there is no sequence of manual commands for a mangled paste to
-# swallow. Only scheduler.c is ever written into the upstream tree; the tree
-# is restored to pristine by third_party/fetch-usimm.sh.
+# Workloads: bl-fr-1 (black+freq), c1-c2-1 (comm1+comm2). These are the two
+# runs the ECE209AS CA4 assignment specifies, on 1channel.cfg.
+#
+# Appends one row to results/edp.csv. It REFUSES to record a row when:
+#   - the git tree is dirty (a result must be traceable to a commit)
+#   - the run produced an empty output file, or one with no EDP line
+#   - the CSV header does not match the schema this script writes
+#
+# The empty-file check exists because a re-launched redirect once truncated
+# four result files to zero bytes and they were committed that way.
+#
+# Safe to run concurrently: the CSV append is serialised with flock.
  
 set -uo pipefail
  
-SRC="${1:?usage: build.sh <scheduler-source> <policy 0|1> <output-name>}"
-POL="${2:?usage: build.sh <scheduler-source> <policy 0|1> <output-name>}"
-OUT="${3:?usage: build.sh <scheduler-source> <policy 0|1> <output-name>}"
+BIN="${1:?usage: measure.sh <binary-name> <workload> [tag]}"
+W="${2:?usage: measure.sh <binary-name> <workload> [tag]}"
+TAG="${3:-$BIN}"
  
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TREE="$ROOT/third_party/usimm-v1.3"
-LOG="/tmp/build-$OUT.log"
+CSV="$ROOT/results/edp.csv"
+OUT="$ROOT/runs/$TAG-$W.txt"
+PRB="$ROOT/runs/$TAG-$W.probe"
+ 
+SCHEMA="schema,timestamp_utc,tag,workload,policy,binary,binary_sha256,source,source_sha256,commit,tree,edp_js,cycles,sys_power_w,mem_power_w,read_page_hit_rate,activates,precharges,reads_serviced,reads_merged,reads_total,max_read_wait,mean_read_wait,wall_s"
+SCHEMA_V=1
  
 die() { echo "FAIL: $*" >&2; exit 1; }
  
-[ -r "$ROOT/$SRC" ] || [ -r "$SRC" ] || die "cannot read scheduler source: $SRC"
-[ -r "$ROOT/$SRC" ] && SRC="$ROOT/$SRC"
-[ -d "$TREE/src" ] || die "no upstream tree at $TREE -- run third_party/fetch-usimm.sh"
+case "$W" in
+  bl-fr-1) TRACES="input/black input/freq"  ;;
+  c1-c2-1) TRACES="input/comm1 input/comm2" ;;
+  *) die "unknown workload '$W' (expected bl-fr-1 or c1-c2-1)" ;;
+esac
  
-# --- source hygiene -------------------------------------------------------
-CR="$(grep -c $'\r' "$SRC" || true)"
-[ "$CR" = "0" ] || die "$SRC contains $CR carriage returns -- save as Unix (LF)"
+[ -x "$TREE/bin/$BIN" ]      || die "no binary $TREE/bin/$BIN -- run tools/build.sh first"
+[ -r "$TREE/bin/$BIN.meta" ] || die "no provenance sidecar $BIN.meta -- rebuild with tools/build.sh"
  
-SRCSHA="$(sha256sum "$SRC" | awk '{print $1}')"
+# --- provenance -----------------------------------------------------------
+SRC="$(awk -F= '$1=="source"{print $2}'        "$TREE/bin/$BIN.meta")"
+SRCSHA="$(awk -F= '$1=="source_sha256"{print $2}' "$TREE/bin/$BIN.meta")"
+POL="$(awk -F= '$1=="policy"{print $2}'        "$TREE/bin/$BIN.meta")"
+BINSHA="$(sha256sum "$TREE/bin/$BIN" | awk '{print $1}')"
+META_BINSHA="$(awk -F= '$1=="binary_sha256"{print $2}' "$TREE/bin/$BIN.meta")"
+[ "$BINSHA" = "$META_BINSHA" ] || die "binary $BIN has changed since it was built -- rebuild it"
  
-# --- install into the tree ------------------------------------------------
-cp "$SRC" "$TREE/src/scheduler.c" || die "could not install scheduler.c"
-cmp -s "$SRC" "$TREE/src/scheduler.c" || die "scheduler.c does not match $SRC after copy"
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo none)"
+if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then TREESTATE=clean; else TREESTATE=dirty; fi
+[ "$TREESTATE" = clean ] || die "working tree is dirty -- commit before measuring, or the row is not a result"
  
-# --- build ----------------------------------------------------------------
-CFLAGS="-std=c99 -Wall -c -g -fcommon -DPOLICY=$POL"
-( cd "$TREE/src" && make clean && make CFLAGS="$CFLAGS" ) > "$LOG" 2>&1
-BUILD_RC=$?
+# --- run ------------------------------------------------------------------
+echo "==> $TAG / $W   (policy $POL, commit $COMMIT)"
+T0=$(date +%s)
+( cd "$TREE" && "bin/$BIN" input/1channel.cfg $TRACES ) > "$OUT" 2> "$PRB"
+RC=$?
+T1=$(date +%s)
+WALL=$((T1 - T0))
+[ "$RC" -eq 0 ] || die "simulator exited $RC"
  
-if grep -qiE 'error|warning' "$LOG"; then
-  echo "--- compiler diagnostics ---" >&2
-  grep -iE -A3 'error|warning' "$LOG" >&2
-  die "build produced errors or warnings (full log: $LOG)"
-fi
-[ "$BUILD_RC" -eq 0 ] || die "make exited $BUILD_RC (full log: $LOG)"
-[ -x "$TREE/bin/usimm" ] || die "no binary produced (full log: $LOG)"
+# --- refuse to record a run that produced nothing -------------------------
+[ -s "$OUT" ] || die "$OUT is empty -- nothing to record"
+[ -s "$PRB" ] || die "$PRB is empty -- the probe produced no output"
  
-# --- verify the probe actually landed -------------------------------------
-NPROBE="$(strings "$TREE/bin/usimm" | grep -c 'PROBE ch' || true)"
+sv()  { awk -v k="$1" '$0 ~ ("^" k) {for(i=1;i<=NF;i++) if($i=="=" || $i==":") {print $(i+1); exit}}' "$OUT"; }
+pv()  { awk -v k="$2" '$3==k{print $4}' "$1"; }
  
-# --- name it --------------------------------------------------------------
-cp "$TREE/bin/usimm" "$TREE/bin/$OUT" || die "could not name binary $OUT"
-BINSHA="$(sha256sum "$TREE/bin/$OUT" | awk '{print $1}')"
+EDP="$(awk '/^Energy Delay product/     {print $6}' "$OUT")"
+CYC="$(awk '/^Total Simulation Cycles/  {print $4}' "$OUT")"
+SYSP="$(awk '/^Total system power/      {print $5}' "$OUT")"
+MEMP="$(awk '/^Total memory system power/{print $6}' "$OUT")"
+RPHR="$(awk '/^Read Page Hit Rate/      {print $6}' "$OUT")"
+SERV="$(awk '/^Total Reads Serviced/    {print $5}' "$OUT")"
+MERG="$(awk '/^Num reads merged:/       {print $4}' "$OUT")"
+ACT="$(pv  "$PRB" fw_activates)"
+PRE="$(pv  "$PRB" fw_precharges)"
+MXW="$(pv  "$PRB" max_read_wait)"
+MNW="$(pv  "$PRB" mean_read_wait)"
  
-# --- provenance sidecar, read back by tools/measure.sh ---------------------
-{
-  echo "source=$(basename "$SRC")"
-  echo "source_sha256=$SRCSHA"
-  echo "policy=$POL"
-  echo "binary_sha256=$BINSHA"
-} > "$TREE/bin/$OUT.meta"
+[ -n "$EDP" ] || die "$OUT has no 'Energy Delay product' line -- refusing to record"
+[ -n "$CYC" ] || die "$OUT has no cycle count -- refusing to record"
+[ -n "$ACT" ] || die "$PRB has no fw_activates -- was this binary built with the probe?"
+TOT=$((SERV + MERG))
  
-echo "OK  $OUT"
-echo "    source        $(basename "$SRC")"
-echo "    POLICY        $POL"
-echo "    probe strings $NPROBE"
-echo "    source sha256 $SRCSHA"
-echo "    binary sha256 $BINSHA"
-echo "    meta          bin/$OUT.meta"
-echo "    log           $LOG
+# --- append, serialised ---------------------------------------------------
+mkdir -p "$ROOT/results"
+exec 9>"$CSV.lock"
+flock 9 || die "could not lock $CSV.lock"
+ 
+if [ ! -f "$CSV" ]; then echo "$SCHEMA" > "$CSV"; fi
+HDR="$(head -1 "$CSV")"
+[ "$HDR" = "$SCHEMA" ] || die "results/edp.csv header does not match this script's schema"
+ 
+printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+  "$SCHEMA_V" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TAG" "$W" "$POL" "$BIN" "$BINSHA" \
+  "$SRC" "$SRCSHA" "$COMMIT" "$TREESTATE" "$EDP" "$CYC" "$SYSP" "$MEMP" "$RPHR" \
+  "$ACT" "$PRE" "$SERV" "$MERG" "$TOT" "$MXW" "$MNW" "$WALL" >> "$CSV"
+ 
+flock -u 9
+echo "    EDP $EDP   cycles $CYC   activates $ACT   ${WALL}s   -> results/edp.csv"
