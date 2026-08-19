@@ -115,6 +115,8 @@ Decomposition of the page-hit run against the baseline, as a check on the model:
 
 ## Why the ceiling is low
 
+![Issuable reads per cycle under stock FCFS](figures/decision-space.svg)
+
 Before writing a better policy, we measured how often the scheduler is offered
 a choice at all. `scheduler/probe2.c` censuses every cycle.
 
