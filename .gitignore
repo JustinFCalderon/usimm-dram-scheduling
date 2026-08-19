@@ -49,3 +49,5 @@ venv/
 .DS_Store
 Thumbs.db
 desktop.ini
+# Windows alternate-data-stream markers, created when saving downloaded files
+*:Zone.Identifier
