@@ -57,11 +57,19 @@ NPROBE="$(strings "$TREE/bin/usimm" | grep -c 'PROBE ch' || true)"
 cp "$TREE/bin/usimm" "$TREE/bin/$OUT" || die "could not name binary $OUT"
 BINSHA="$(sha256sum "$TREE/bin/$OUT" | awk '{print $1}')"
  
+# --- provenance sidecar, read back by tools/measure.sh ---------------------
+{
+  echo "source=$(basename "$SRC")"
+  echo "source_sha256=$SRCSHA"
+  echo "policy=$POL"
+  echo "binary_sha256=$BINSHA"
+} > "$TREE/bin/$OUT.meta"
+ 
 echo "OK  $OUT"
 echo "    source        $(basename "$SRC")"
 echo "    POLICY        $POL"
 echo "    probe strings $NPROBE"
 echo "    source sha256 $SRCSHA"
 echo "    binary sha256 $BINSHA"
-echo "    log           $LOG"
- 
+echo "    meta          bin/$OUT.meta"
+echo "    log           $LOG
